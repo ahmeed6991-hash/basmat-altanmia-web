@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#064e5c">
-<!-- BASMA_UI_VERSION: 7 -->
-<meta name="basma-ui-version" content="7">
+<!-- BASMA_UI_VERSION: 10 -->
+<meta name="basma-ui-version" content="10">
 <title>بصمة للتنمية — منصة أهل شرق النيل</title>
 <style>
 :root{--nile:#064e5c;--nile2:#075e6b;--green:#1e9e5a;--sand:#f6f1e5;--gold:#e8a91c;--ink:#17323a;--mut:#5d747c;--card:#fff;--line:#e3dcc9;--danger:#c0392b;--radius:18px}
@@ -64,6 +64,11 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--green);border-co
 .notice{background:#fdf3d8;border:1.6px solid #f2d98c;color:#6b4e00;border-radius:14px;padding:13px 15px;margin:12px 0}
 .spin{width:38px;height:38px;border:4.5px solid #d9e6e0;border-top-color:var(--green);border-radius:50%;margin:34px auto;animation:sp .8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
+.updatebar{position:fixed;top:calc(10px + env(safe-area-inset-top));inset-inline:12px;z-index:96;max-width:736px;margin:0 auto;background:linear-gradient(145deg,#fff8e6,#e9f7ee);border:2px solid var(--gold);border-radius:18px;padding:13px 15px;display:flex;gap:10px;align-items:center;box-shadow:0 14px 34px rgba(23,50,58,.3)}
+.updatebar{flex-wrap:wrap}.updatebar .grow{min-width:200px}
+@media(max-width:520px){.updatebar .btn{flex:1}}
+.updatebar .ic{font-size:30px;flex:none}.updatebar b{color:var(--nile);font-size:17.5px;display:block;line-height:1.35}
+.updatebar .sub{color:var(--mut);font-size:13.5px;font-weight:600}
 #toast{position:fixed;bottom:96px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--nile);color:#fff;padding:13px 22px;border-radius:14px;font-weight:700;z-index:90;opacity:0;pointer-events:none;transition:.25s;max-width:92vw;text-align:center;box-shadow:0 10px 28px rgba(0,0,0,.28)}
 #toast.show{opacity:1;transform:translateX(-50%)}
 .avatar{position:relative;width:64px;height:64px;border-radius:50%;object-fit:cover;background:var(--nile2);color:#fff;display:flex;align-items:center;justify-content:center;font-size:27px;font-weight:800;flex:none;overflow:hidden}
@@ -98,6 +103,9 @@ details.card summary:after{content:"▾";float:left;color:var(--gold)}
 .donate-acct .lbl{color:var(--mut);font-size:13.5px;font-weight:700}
 .donate-warn{background:#fff;border:1.6px solid #f0b7ae;color:#8c2418;border-radius:14px;padding:12px 14px;margin:12px 0;font-weight:700}
 .donate-list{margin:8px 0;padding-inline-start:22px}
+.datebar{background:linear-gradient(135deg,#064e5c,#0a7a5c);color:#fff;border-radius:18px;padding:14px 16px;margin:14px 0;box-shadow:0 8px 22px rgba(6,78,92,.22)}
+.datebar b{font-size:17px;line-height:1.5}.datebar .sub{opacity:.92;font-size:14px}
+.occ-img{width:100%;border-radius:14px;margin:10px 0;max-height:300px;object-fit:cover}
 </style>
 <meta name="description" content="بصمة للتنمية — منصة أهل شرق النيل: تنمية وتعليم وصحة وخدمات، عمل تطوعي لا يمثّل أي جهة.">
 <link rel="manifest" href="manifest.webmanifest">
@@ -111,6 +119,7 @@ details.card summary:after{content:"▾";float:left;color:var(--gold)}
 <body>
 <div id="app"></div>
 <nav class="bottomnav" id="bottomnav" style="display:none"></nav>
+<div id="updateBar" class="updatebar" style="display:none" role="alert"></div>
 <div id="toast" role="status"></div>
 <script>
 "use strict";
@@ -135,6 +144,84 @@ function logoSVG(size){return `<svg width="${size||92}" height="${size||92}" vie
 <path d="M27 92c4-12 7-24 7-37" stroke="#e8a91c"/><path d="M41 94c3-13 5-25 4-38" stroke="#1e9e5a"/></g>
 <path d="M14 104c14-7 22 5 36-2s22 5 36-2 14 3 20 0" fill="none" stroke="#075e6b" stroke-width="4.5" stroke-linecap="round"/></svg>`}
 let toastT;function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("show"),3600)}
+/* ===== إشعار التحديث وتطبيقه فوراً (OTA) =====
+   فحص خفيف عند الفتح ودورياً: يجلب رأس ملف الواجهة المنشورة فقط
+   (Range) لقراءة رقم النسخة، وإن وُجدت أحدث يظهر شريط «يوجد تحديث
+   جديد» بزر «حدّث الآن» يجلب الواجهة كاملة ويعيد تحميلها بها فوراً،
+   و«لاحقاً» يخفي الشريط لهذه الجلسة. لا يمسّ الجلسة المحفوظة أبداً:
+   يبقى المستخدم مسجلاً قبل التحديث وبعده. */
+const UI_VERSION=10;
+const OTA_URL="https://iqhgvgqrypuveumeltbe.supabase.co/storage/v1/object/public/app-ui/index.html";
+let latestUiVersion=null,lastUpdateCheck=0,updateChecking=false,updateApplying=false;
+function parseUiVersion(html){const m=String(html||"").match(/BASMA_UI_VERSION:\s*(\d+)/);return m?parseInt(m[1],10):-1}
+function isValidUiHtml(html){if(!html)return false;const bytes=new Blob([html]).size;
+ return bytes>=20000&&bytes<=2000000&&parseUiVersion(html)>=1&&html.includes("بصمة للتنمية")&&
+  html.includes("basma_session")&&html.includes("__basmaDeepLink")&&html.trim().endsWith("</html>")}
+function updateDismissed(v){try{return sessionStorage.getItem("basma_update_dismissed")===String(v)}catch(e){return false}}
+function showUpdateBar(v){const bar=$("#updateBar");if(!bar||updateDismissed(v))return;
+ bar.innerHTML=`<span class="ic">🔄</span><div class="grow"><b>يوجد تحديث جديد</b><span class="sub">واجهة ${v} جاهزة — حدّث الآن دون فقد حسابك أو تسجيل خروجك</span></div>
+ <button class="btn sm gold" data-act="applyUpdate">حدّث الآن</button>
+ <button class="btn sm ghost" data-act="dismissUpdate">لاحقاً</button>`;
+ bar.style.display="flex"}
+function hideUpdateBar(){const bar=$("#updateBar");if(bar)bar.style.display="none"}
+function updateStatusText(){if(latestUiVersion&&latestUiVersion>UI_VERSION)
+  return "🔄 يوجد تحديث جديد (واجهة "+latestUiVersion+") — اضغط «حدّث الآن» لتطبيقه فوراً.";
+ if(lastUpdateCheck)return "✔️ أنت على أحدث نسخة (واجهة "+UI_VERSION+").";
+ return "لم يتم التحقق من التحديث بعد في هذه الجلسة."}
+function refreshUpdateUI(){const st=$("#updateStatus");if(st)st.textContent=updateStatusText();
+ if(latestUiVersion&&latestUiVersion>UI_VERSION)showUpdateBar(latestUiVersion);else hideUpdateBar()}
+function updatesCardHTML(){return `<div class="card" id="updatesCard"><h3>🔄 التحديثات</h3>
+ <div class="kv"><span>نسخة الواجهة الحالية</span><b>${UI_VERSION}</b></div>
+ <p class="mut" id="updateStatus">${esc(updateStatusText())}</p>
+ <div class="row"><button class="btn soft grow" data-act="checkUpdate">التحقق من التحديث</button>
+ <button class="btn gold grow" data-act="applyUpdate">حدّث الآن</button></div>
+ <p class="mut small">«حدّث الآن» يجلب أحدث واجهة عبر الإنترنت ويعيد تحميل التطبيق بها فوراً، دون حذف حسابك أو تسجيل خروجك. وإن ظهر إشعار «يوجد تحديث جديد» يمكنك تحديثه منه أو تأجيله بـ«لاحقاً».</p></div>`}
+async function fetchLatestUiVersion(){const bust=OTA_URL+"?t="+Date.now();
+ try{const r=await fetch(bust,{cache:"no-store",headers:{"Range":"bytes=0-8191"}});
+  if(r.ok||r.status===206){const v=parseUiVersion(await r.text());if(v>=1)return v}}catch(e){}
+ const r=await fetch(bust,{cache:"no-store"});
+ if(!r.ok)throw new Error("تعذّر الوصول لملف التحديث (رمز "+r.status+")");
+ const v=parseUiVersion(await r.text());if(v<1)throw new Error("ملف التحديث غير صالح");return v}
+async function checkForUpdate(manual,btn){if(updateChecking||updateApplying)return latestUiVersion;
+ if(!manual&&Date.now()-lastUpdateCheck<5*60*1000)return latestUiVersion;
+ updateChecking=true;if(btn)busy(btn,true,"جارٍ التحقق…");
+ try{latestUiVersion=await fetchLatestUiVersion();lastUpdateCheck=Date.now();
+  if(latestUiVersion>UI_VERSION){showUpdateBar(latestUiVersion);
+   if(manual)toast("🔄 يوجد تحديث جديد (واجهة "+latestUiVersion+") — اضغط «حدّث الآن»")}
+  else{hideUpdateBar();if(manual)toast("✔️ أنت على أحدث نسخة (واجهة "+UI_VERSION+")")}}
+ catch(e){if(manual)toast("⚠️ تعذّر التحقق من التحديث — تحقق من الإنترنت ثم أعد المحاولة")}
+ finally{updateChecking=false;if(btn)busy(btn,false);refreshUpdateUI()}
+ return latestUiVersion}
+window.__basmaUpdateDone=function(ok,msg){updateApplying=false;
+ $$("[data-act='applyUpdate']").forEach(b=>busy(b,false));
+ if(msg)toast(msg);if(ok){lastUpdateCheck=Date.now()}refreshUpdateUI()};
+async function applyUpdate(btn){if(updateApplying)return;updateApplying=true;
+ if(btn)busy(btn,true,"جارٍ التحديث…");
+ /* تطبيق أندرويد 1.6+: الجسر الأصلي يجلب ويحفظ ويعيد التحميل بنفس
+    base URL فتبقى الجلسة كما هي. النسخ الأقدم/المتصفح: جلب JS وتطبيق فوري. */
+ if(window.BasmaNative&&typeof window.BasmaNative.applyUpdate==="function"){
+  try{toast("🔄 جارٍ جلب أحدث واجهة وتطبيقها…");
+   if(window.BasmaNative.applyUpdate()){setTimeout(()=>{if(updateApplying)window.__basmaUpdateDone(false,"تعذّر إكمال التحديث — أعد المحاولة")},25000);return}}
+  catch(e){/* نكمل بطريقة JS */}}
+ try{const r=await fetch(OTA_URL+"?t="+Date.now(),{cache:"no-store"});
+  if(!r.ok)throw new Error("تعذّر جلب التحديث (رمز "+r.status+")");
+  const html=await r.text();const v=parseUiVersion(html);
+  if(!isValidUiHtml(html))throw new Error("ملف التحديث غير صالح — لم يتغير شيء");
+  latestUiVersion=v;lastUpdateCheck=Date.now();
+  if(v<=UI_VERSION){updateApplying=false;if(btn)busy(btn,false);refreshUpdateUI();
+   toast("✔️ أنت على أحدث نسخة (واجهة "+UI_VERSION+")");return}
+  toast("🔄 جارٍ تطبيق التحديث (واجهة "+v+")…");
+  try{sessionStorage.removeItem("basma_update_dismissed")}catch(e){}
+  /* الجلسة في localStorage لا تُمسّ: الواجهة الجديدة تقرأها وتظل مسجلاً */
+  document.open();document.write(html);document.close()}
+ catch(e){updateApplying=false;if(btn)busy(btn,false);
+  toast("⚠️ تعذّر التحديث: "+e.message+" — بقيت على نسختك ودخولك محفوظ")}}
+function dismissUpdate(){try{if(latestUiVersion)sessionStorage.setItem("basma_update_dismissed",String(latestUiVersion))}catch(e){}
+ hideUpdateBar();toast("تمام — سنذكّرك بالتحديث في الفتحة التالية")}
+setTimeout(()=>checkForUpdate(false),3000);
+setInterval(()=>{if(!document.hidden)checkForUpdate(false)},30*60*1000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkForUpdate(false)});
+window.addEventListener("online",()=>checkForUpdate(false));
 /* ===== الجلسة والاتصال ===== */
 let session=null;try{session=JSON.parse(localStorage.getItem("basma_session")||"null")}catch(e){}
 let cachedProfile=null;try{cachedProfile=JSON.parse(localStorage.getItem("basma_profile")||"null")}catch(e){}
@@ -203,6 +290,16 @@ function charterHTML(){return `<div class="card"><h3>📜 ميثاق المنص�
 <li>يُمنع خطاب الكراهية والتحريض والإشاعات وانتحال صفة أي جهة.</li></ul>
 <p class="mut small">عمل مجتمعي تطوعي، لا يمثّل أي جهة رسمية أو حزبية أو منظمة، ولا يتحدث باسمها. المقترحات ونتائج التصويت تعبّر عن رأي المشاركين، وليست قرارات رسمية ملزمة.</p></div>`}
 const DONATION={bank:"بنكك",account:"5615443",name:"أحمد محمد ميرغني",branch:"فرع الرميلة"};
+function vipBadge(n){return n?`<span class="chip gold" title="عضو مؤسس من أوائل 1000 مشترك">🎖️ عضو مؤسس VIP #${Number(n).toLocaleString("ar-EG")}</span>`:""}
+function vipCardHTML(st){
+ const mine=S.profile&&S.profile.vip_status==="active"?S.profile.vip_number:null;
+ if(!st)return `<div class="card"><h3>🎖️ أعضاء VIP المؤسسون — أول 1000 مشترك</h3><p class="mut">أول 1000 حساب مقيم/مختص بملف مكتمل يأخذون شارة «عضو مؤسس VIP» برقم عضوية و100 نقطة تأسيسية. امتياز توثيقي بلا سلطة ولا صوت إضافي.</p><button class="btn block gold" data-act="go" data-v="founders">🎖️ لوحة المؤسسين</button></div>`;
+ const rem=Number(st.remaining||0),asg=Number(st.assigned||0);
+ return `<div class="card" style="border:2px solid #d9a441;background:linear-gradient(180deg,#fffaf0,#fff)"><div class="row"><span style="font-size:30px">🎖️</span><div class="grow"><b style="font-size:19px">أعضاء VIP المؤسسون — أول 1000 مشترك</b>
+ <div class="mut small">${mine?`أنت عضو مؤسس VIP #${Number(mine).toLocaleString("ar-EG")} — شارتك الذهبية ظاهرة في ملفك ومنشوراتك.`:`تبقّى <b>${rem.toLocaleString("ar-EG")}</b> مقعد VIP من 1000 — سجّل بحساب مقيم/مختص وأكمل ملفك لتأخذ رقمك.`}</div></div></div>
+ <div class="progress" style="margin-top:10px"><i style="width:${Math.min(100,asg/10)}%"></i></div>
+ <div class="mut small" style="margin-top:4px">${asg.toLocaleString("ar-EG")} مقعداً أُخذ • ${rem.toLocaleString("ar-EG")} متبقٍ • شارة ذهبية + 100 نقطة تأسيسية + أولوية توثيق وورش — بلا سلطة ولا صوت إضافي.</div>
+ <button class="btn block gold" style="margin-top:10px" data-act="go" data-v="founders">🎖️ لوحة المؤسسين والامتيازات</button></div>`}
 function donationCardHTML(full){return `<section class="donate-card" aria-label="قسم التبرعات">
 <div class="donate-bank"><span style="font-size:30px">🤲</span><div>قسم التبرعات<div class="mut small" style="font-weight:600">«من جنيه واحد بفرق» — بلا حد أدنى، ادعم مبادرات أهل شرق النيل بتبرع طوعي</div></div></div>
 <p style="margin:10px 0 4px">للتبرع عبر <b>${DONATION.bank}</b> حوّل إلى الحساب التالي:</p>
@@ -310,22 +407,30 @@ function workshopCard(w,reg){return `<div class="card"><div class="row"><span cl
 ${S.user&&(w.presenter_id===S.user.id||w.created_by===S.user.id||isAdmin())?`<button class="btn sm soft" data-act="workshopRegs" data-id="${w.id}">المسجلون وتأكيد الحضور</button>`:""}</div></div>`}
 VIEWS.home=async()=>{renderNav(true);loading();await loadAreas().catch(()=>{});
  const name=S.profile?S.profile.display_name:(S.user?"عضو بصمة":"زائرنا الكريم");
- let tasks=[],shops=[],posts=[],emg="";const errs=[];
+ let tasks=[],shops=[],posts=[],emg="",vipSt=null,occasions=[];const errs=[];
  const grab=async(p,fb)=>{try{return await p}catch(e){errs.push(e);return fb}};
  [tasks,shops,posts,emg]=await Promise.all([
   S.user?grab(rest("tasks","select=*&moderation_status=eq.approved&status=eq.open&order=created_at.desc&limit=4"),[]):Promise.resolve([]),
   S.user?grab(rest("workshops","select=*&status=eq.published&starts_at=gte."+new Date().toISOString()+"&order=starts_at.asc&limit=3"),[]):Promise.resolve([]),
   grab(rest("posts","select=*&status=eq.approved&order=created_at.desc&limit=4"),[]),
   emergencyHTML()]);
+ try{vipSt=(await rpc("basma_vip_stats",{}))[0]}catch(e){}
+ try{occasions=(await rpc("basma_occasions_board",{})).filter(o=>o.moderation==="approved").sort((a,b)=>new Date(a.starts_at)-new Date(b.starts_at)).slice(0,3)}catch(e){}
+ if(S.user){try{const n=await rpc("basma_occasion_reminders_due",{});if(Number(n)>0)await loadUnread()}catch(e){}}
  $("#app").innerHTML=`<div class="topbar"><div>${logoSVG(42)}</div><div class="t">بصمة للتنمية<div class="s">منصة أهل شرق النيل — الخرطوم</div></div>
  <button class="iconbtn" data-act="go" data-v="map" aria-label="الخريطة والإحصاءات">🗺️</button>
  <button class="iconbtn" data-act="go" data-v="notifications" aria-label="الإشعارات">🔔${S.unread?`<span class="badge">${S.unread}</span>`:""}</button></div>
  <div class="hero" style="text-align:right;padding:20px">${logoSVG(58)}<h1 style="font-size:24px">أهلاً ${esc(name)} 👋</h1><p>بصمتك تصنع فرقاً في شرق النيل — تنمية وتعليم وصحة وخدمات.</p>
- ${S.profile?`<p><span class="chip gold">⭐ ${S.profile.total_points} نقطة بصمة</span> <span class="chip">${esc((LEVELS.find(l=>l[0]===S.profile.level_key)||[])[1]||"عضو")}</span></p>`:`<p class="small">أنت تتصفح كزائر — أنشئ حساباً للتصويت والمهام والبلاغات.</p><button class="btn gold sm" data-act="go" data-v="welcome">إنشاء حساب / دخول</button>`}</div>
+ ${S.profile?`<p><span class="chip gold">⭐ ${S.profile.total_points} نقطة بصمة</span> <span class="chip">${esc((LEVELS.find(l=>l[0]===S.profile.level_key)||[])[1]||"عضو")}</span> ${S.profile.vip_status==="active"?vipBadge(S.profile.vip_number):""}</p>`:`<p class="small">أنت تتصفح كزائر — أنشئ حساباً للتصويت والمهام والبلاغات.</p><button class="btn gold sm" data-act="go" data-v="welcome">إنشاء حساب / دخول</button>`}</div>
+ ${sudanDateHTML()}
  <form class="searchbox" data-form="search"><input type="text" name="q" placeholder="🔎 ابحث في المنشورات والمهام والورش…" required><button class="btn nile">بحث</button></form>
  ${errs.length?errBox(errs[0])+`<button class="btn ghost block" data-act="retry">إعادة المحاولة</button>`:""}
- <h2 class="sec">المحاور الأربعة</h2><div class="grid2">${Object.keys(PILLARS).map(k=>`<button class="pillar" style="background:${PILLARS[k].c}" data-act="pillar" data-v="${k}"><span class="ic">${PILLARS[k].ic}</span><b>${PILLARS[k].n}</b><span>${PILLARS[k].d}</span></button>`).join("")}</div>
  ${donationCardHTML(false)}
+ ${vipCardHTML(vipSt)}
+ <h2 class="sec">المحاور الأربعة</h2><div class="grid2">${Object.keys(PILLARS).map(k=>`<button class="pillar" style="background:${PILLARS[k].c}" data-act="pillar" data-v="${k}"><span class="ic">${PILLARS[k].ic}</span><b>${PILLARS[k].n}</b><span>${PILLARS[k].d}</span></button>`).join("")}</div>
+ <div class="card"><h3>📅 المناسبات القادمة</h3><p class="mut">اجتماعات وورش ومبادرات ومناسبات اجتماعية لأهل شرق النيل، مع تأكيد حضور وتذكير قبلها بيوم.</p>
+ ${occasions.length?occasions.map(o=>`<div class="kv"><span>${OCC_KIND[o.kind]||""} <b>${esc(o.title)}</b><br><span class="mut small">🗓️ ${fmtD(o.starts_at)}${o.location_text?" • 📍 "+esc(o.location_text):""}</span></span><span class="chip gold">${esc(countdownText(o.starts_at))}</span></div>`).join(""):`<p class="mut">لا مناسبات قادمة معتمدة بعد — أضف أول مناسبة.</p>`}
+ <button class="btn block gold" style="margin-top:10px" data-act="go" data-v="occasions">📅 افتح قسم المناسبات / أضف مناسبة</button></div>
  <div class="card"><h3>💡 قسم الاقتراحات</h3><p class="mut">عندك فكرة تنفع شرق النيل؟ أرسل اقتراحك، وبعد اعتماد المسؤول يظهر للناس ليؤيدوه، والأكثر تأييداً يتصدر.</p>
  <button class="btn block nile" data-act="go" data-v="suggestions">💡 افتح قسم الاقتراحات</button></div>
  <div class="card"><h3>🕌 لجان المساجد</h3><p class="mut">عمل خدمي تطوعي: نظافة وصيانة وماء وكهرباء وحلقات تعليم وإفطار ومساعدات. شوف لجان منطقتك، تطوّع معها، أو سجّل لجنة مسجدكم.</p>
@@ -357,7 +462,7 @@ const SUGG_LIFE={studying:"🔎 قيد الدراسة",approved_execution:"✅ �
 function suggestionCard(g){const mine=S.user&&g.author_id===S.user.id;
  return `<div class="card"><div class="row">${avatarHTML({display_name:g.author_name,avatar_path:g.author_avatar_path},"sm")}
  <div class="grow"><b style="font-size:18px">${esc(g.title)}</b>
- <div class="mut small">${esc(g.author_name||"عضو بصمة")} • ${fmtDay(g.created_at)}</div></div>
+ <div class="mut small">${esc(g.author_name||"عضو بصمة")} ${vipBadge(g.author_vip_number)} • ${fmtDay(g.created_at)}</div></div>
  <span class="chip">${SUGG_CAT[g.category]||esc(g.category)}</span></div>
  <p style="white-space:pre-wrap;margin:8px 0">${esc(g.body)}</p>
  <div class="row">${g.moderation==="approved"?`<span class="chip gold">${SUGG_LIFE[g.lifecycle]||esc(g.lifecycle)}</span>`
@@ -365,6 +470,98 @@ function suggestionCard(g){const mine=S.user&&g.author_id===S.user.id;
  ${mine?`<span class="chip">اقتراحي</span>`:""}<span class="grow"></span>
  ${g.moderation==="approved"?`<button class="btn sm ${g.i_supported?"gold":"soft"}" data-act="supportSuggestion" data-id="${g.id}" data-v="${g.i_supported?"0":"1"}" ${mine?'disabled title="لا تؤيد اقتراحك بنفسك"':""}>${g.i_supported?"✔️ أيّدتُه":"👍 تأييد"} (${Number(g.support_count||0).toLocaleString("ar-EG")})</button>`:""}
  </div></div>`}
+VIEWS.founders=async()=>{renderNav(true);loading("جارٍ جلب لوحة المؤسسين…");
+ let st=null,board=[],err=null;
+ try{st=(await rpc("basma_vip_stats",{}))[0];board=await rpc("basma_founders_board",{})}catch(e){err=e}
+ const mine=S.profile&&S.profile.vip_status==="active"?S.profile.vip_number:null;
+ $("#app").innerHTML=topbar("أعضاء VIP المؤسسون 🎖️","أول 1000 مشترك في بصمة للتنمية")+
+ (err?errBox("قسم VIP يحتاج تفعيل تحديث قاعدة البيانات أولاً — أبلغ مسؤول المنصة. ("+err.message+")"):"")+
+ vipCardHTML(st)+
+ `<div class="card"><h3>🏅 امتيازات العضو المؤسس VIP (توثيقية)</h3>
+ ${mine?`<p>${vipBadge(mine)}</p>`:""}
+ <ul class="mut" style="line-height:1.9;margin:6px 0;padding-inline-start:20px">
+ <li>شارة ذهبية «عضو مؤسس VIP» برقم عضويتك في ملفك ومنشوراتك واقتراحاتك.</li>
+ <li><b>100 نقطة تأسيسية</b> تُضاف مرة واحدة عند أخذ المقعد.</li>
+ <li>أولوية توثيق: اقتراحاتك ومبادراتك تتقدم في قائمة اعتماد المسؤول.</li>
+ <li>أولوية قائمة انتظار الورش عند امتلائها.</li>
+ <li>ظهور اختياري في لوحة المؤسسين — تقدر تخفي اسمك من «حسابي».</li>
+ </ul>
+ <p class="mut small">الأهلية: أول 1000 حساب <b>مقيم أو مختص</b> نشط بملف مكتمل (اسم + قبول الميثاق + منطقة)، بترتيب التسجيل من الخادم. الزائر لا يأخذ مقعداً. الامتياز توثيقي فقط: <b>لا سلطة على الناس ولا صوت إضافي في التصويت</b>، والعمل تطوعي لا يمثّل أي جهة.</p>
+ ${!S.user?`<button class="btn block gold" data-act="go" data-v="welcome">إنشاء حساب وأخذ مقعدي</button>`:""}</div>
+ <h2 class="sec">🎖️ لوحة المؤسسين (${board.length.toLocaleString("ar-EG")})</h2>
+ ${board.length?board.map(f=>`<div class="card row">${avatarHTML({display_name:f.display_name,avatar_path:f.avatar_path},"sm")}<div class="grow"><b>${esc(f.display_name)}</b> <span class="mut small">${esc(ACCT[f.account_type]||"")}</span></div>${vipBadge(f.vip_number)}</div>`).join("")
+ :empty("🎖️","لا مؤسسين ظاهرين بعد","أول من يسجل بملف مكتمل يتصدر اللوحة برقم VIP #1.")}
+ `;renderNav(true)};
+
+/* ===== اليوم والتاريخ (توقيت السودان) + المناسبات ===== */
+const OCC_KIND={meeting:"🤝 اجتماع",workshop:"🎓 ورشة",initiative:"🌱 مبادرة",social:"🎉 مناسبة اجتماعية",other:"📌 أخرى"};
+function sudanDateHTML(){const now=new Date();let greg="",hijri="",time="";
+ try{greg=new Intl.DateTimeFormat("ar-EG-u-ca-gregory",{timeZone:"Africa/Khartoum",weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(now)}catch(e){greg=now.toLocaleDateString("ar-EG",{weekday:"long",dateStyle:"long"})}
+ try{hijri=new Intl.DateTimeFormat("ar-SA-u-ca-islamic-umalqura",{timeZone:"Africa/Khartoum",day:"numeric",month:"long",year:"numeric"}).format(now)}catch(e){try{hijri=new Intl.DateTimeFormat("ar-u-ca-islamic",{timeZone:"Africa/Khartoum",day:"numeric",month:"long",year:"numeric"}).format(now)}catch(e2){}}
+ try{time=new Intl.DateTimeFormat("ar-EG",{timeZone:"Africa/Khartoum",hour:"numeric",minute:"2-digit"}).format(now)}catch(e){}
+ return `<section class="datebar" aria-label="اليوم والتاريخ"><div class="row"><span style="font-size:30px">📅</span><div class="grow"><b>${esc(greg)}</b>
+ <div class="sub">${hijri?esc(hijri)+" • ":""}بتوقيت السودان${time?" • الساعة "+esc(time):""}</div></div>
+ <button class="btn sm gold" data-act="go" data-v="occasions">📅 المناسبات</button></div></section>`}
+function countdownText(v){const t=new Date(v).getTime(),diff=t-Date.now();
+ if(isNaN(t))return"";if(diff<=0)return"بدأت / جارية الآن ⏰";
+ const mins=Math.round(diff/60000);
+ if(mins<60)return"بعد "+mins.toLocaleString("ar-EG")+" دقيقة ⏳";
+ const hrs=Math.round(mins/60);if(hrs<24)return"بعد "+hrs.toLocaleString("ar-EG")+" ساعة ⏳";
+ const days=Math.ceil(hrs/24);return days===1?"غداً ⏳":"بعد "+days.toLocaleString("ar-EG")+" يوم ⏳"}
+function occasionCard(o,imgUrl){const mine=S.user&&o.author_id===S.user.id;
+ const loc=[o.location_text,o.manual_area_text||areaPath(o.area_id)].filter(Boolean).join(" • ");
+ return `<div class="card"><div class="row"><span class="chip">${OCC_KIND[o.kind]||esc(o.kind)}</span>
+ ${o.moderation==="approved"?`<span class="chip gold">${esc(countdownText(o.starts_at))}</span>`:o.moderation==="pending"?`<span class="chip gold">⏳ بانتظار اعتماد المسؤول</span>`:`<span class="chip red">لم تُعتمد</span>`}
+ ${mine?`<span class="chip">مناسبتي</span>`:""}</div>
+ <h3 style="margin-top:8px">${esc(o.title)}</h3>
+ <div class="mut small">🗓️ ${fmtD(o.starts_at)}${o.ends_at?" ← "+fmtD(o.ends_at):""}${loc?"<br>📍 "+esc(loc):""}
+ <br>أضافها: ${esc(o.author_name||"عضو بصمة")} ${vipBadge(o.author_vip_number)}</div>
+ ${imgUrl?`<img class="occ-img" src="${esc(imgUrl)}" alt="صورة المناسبة">`:""}
+ <p style="white-space:pre-wrap;margin:8px 0">${esc(o.description)}</p>
+ ${o.review_note&&o.moderation!=="approved"?`<div class="notice">ملحوظة المسؤول: ${esc(o.review_note)}</div>`:""}
+ <div class="mut small">✔️ مؤكدو الحضور: ${Number(o.attending_count||0).toLocaleString("ar-EG")} • ⭐ مهتمون: ${Number(o.interested_count||0).toLocaleString("ar-EG")}</div>
+ ${o.moderation==="approved"?`<div class="row" style="margin-top:10px">
+  ${!S.user?`<button class="btn sm" data-act="go" data-v="welcome">سجّل الدخول لتأكيد الحضور</button>`
+  :`<button class="btn sm ${o.my_status==="attending"?"gold":""}" data-act="occasionRsvp" data-id="${o.id}" data-v="attending">${o.my_status==="attending"?"✔️ سأحضر":"✔️ تأكيد الحضور"}</button>
+    <button class="btn sm ${o.my_status==="interested"?"gold":"soft"}" data-act="occasionRsvp" data-id="${o.id}" data-v="interested">${o.my_status==="interested"?"⭐ أنا مهتم":"⭐ مهتم"}</button>
+    ${o.my_status?`<button class="btn sm ghost" data-act="occasionRsvp" data-id="${o.id}" data-v="">إلغاء</button>`:""}`}
+ </div><p class="mut small" style="margin:6px 0 0">🔔 من يؤكد حضوره أو اهتمامه يصله تذكير داخل التطبيق قبل المناسبة بيوم.</p>`:""}
+ </div>`}
+async function occasionImages(list){const map={};if(!S.user)return map;
+ await Promise.all(list.filter(o=>o.image_path).map(async o=>{try{map[o.id]=await signedUrl("media",o.image_path)}catch(e){}}));return map}
+VIEWS.occasions=async()=>{renderNav(true);loading("جارٍ جلب المناسبات…");await loadAreas().catch(()=>{});
+ if(S.user){try{const n=await rpc("basma_occasion_reminders_due",{});if(Number(n)>0){await loadUnread();toast("⏰ عندك تذكير بمناسبة خلال يوم — شوف الإشعارات 🔔")}}catch(e){}}
+ let list=[],err=null;try{list=await rpc("basma_occasions_board",{})}catch(e){err=e}
+ const imgs=await occasionImages(list);
+ const approved=list.filter(o=>o.moderation==="approved").sort((a,b)=>new Date(a.starts_at)-new Date(b.starts_at));
+ const mine=list.filter(o=>S.user&&o.author_id===S.user.id&&o.moderation!=="approved");
+ const soon=approved.filter(o=>o.my_status&&new Date(o.starts_at)>new Date()&&new Date(o.starts_at)<=new Date(Date.now()+24*3600*1000));
+ $("#app").innerHTML=topbar("المناسبات 📅","اجتماعات وورش ومبادرات ومناسبات أهل شرق النيل")+sudanDateHTML()+
+ (err?errBox("قسم المناسبات يحتاج تفعيل تحديث قاعدة البيانات أولاً — أبلغ مسؤول المنصة. ("+err.message+")"):"")+
+ `<div class="notice">📅 المناسبات لخدمة أهل شرق النيل وفق الميثاق: تنمية وتعليم وصحة وخدمات ومناسبات اجتماعية — لا سياسة ولا نقاش ديني ولا مساس برموز الدولة. كل مناسبة تبقى <b>بانتظار اعتماد مسؤول المنصة</b> قبل ظهورها للناس.</div>
+ ${soon.length?`<div class="ok">⏰ <b>تذكير:</b> عندك ${soon.length.toLocaleString("ar-EG")} مناسبة أكّدت حضورك/اهتمامك بها وتبدأ خلال يوم: ${soon.map(o=>esc(o.title)).join("، ")}</div>`:""}
+ <button class="btn block gold" data-act="go" data-v="newOccasion">➕ إضافة مناسبة</button>
+ ${mine.length?`<h2 class="sec">📝 مناسباتي بانتظار الاعتماد / لم تُعتمد</h2>`+mine.map(o=>occasionCard(o,imgs[o.id])).join(""):""}
+ <h2 class="sec">📅 المناسبات القادمة المعتمدة</h2>
+ ${approved.length?approved.map(o=>occasionCard(o,imgs[o.id])).join(""):empty("📅","لا مناسبات قادمة معتمدة بعد","أضف أول مناسبة لخدمة أهل منطقتك، وستظهر بعد اعتماد المسؤول.")}`;
+ renderNav(true)};
+VIEWS.newOccasion=async()=>{renderNav(true);if(needLogin("سجّل الدخول لإضافة مناسبة"))return;await loadAreas().catch(()=>{});
+ const min=new Date(Date.now()+3600*1000);const pad=n=>String(n).padStart(2,"0");
+ const minLocal=min.getFullYear()+"-"+pad(min.getMonth()+1)+"-"+pad(min.getDate())+"T"+pad(min.getHours())+":"+pad(min.getMinutes());
+ $("#app").innerHTML=topbar("إضافة مناسبة 📅","بانتظار اعتماد المسؤول قبل الظهور")+`
+ <form class="card" data-form="newOccasion"><h3>📅 مناسبة جديدة</h3>
+ <div class="notice">وفق الميثاق: لا سياسة ولا نقاش ديني ولا مساس برموز الدولة. ستصل مناسبتك لمسؤول المنصة، وتظهر للناس بعد اعتمادها فقط، وسيصلك إشعار بالنتيجة.</div>
+ <label class="fl">عنوان المناسبة *</label><input type="text" name="title" required minlength="3" maxlength="160" placeholder="مثال: اجتماع أهل الحي لتنظيف الشارع">
+ <label class="fl">نوع المناسبة</label><select name="kind">${Object.keys(OCC_KIND).map(k=>`<option value="${k}">${OCC_KIND[k]}</option>`).join("")}</select>
+ <label class="fl">تاريخ ووقت البداية * (بتوقيت السودان)</label><input type="datetime-local" name="starts_at" required min="${minLocal}">
+ <label class="fl">وقت الانتهاء (اختياري)</label><input type="datetime-local" name="ends_at">
+ <label class="fl">المكان *</label><input type="text" name="location_text" required minlength="2" maxlength="240" placeholder="مثال: ميدان الحي / مدرسة … / قاعة …">
+ ${areaSelectHTML("area_id","الحي / المنطقة (اختياري)",null,["neighborhood","station","area","unit"])}
+ <label class="fl">أو اكتب الحي يدوياً إن لم تجده</label><input type="text" name="manual_area_text" maxlength="160" placeholder="مثال: حي …">
+ <label class="fl">وصف المناسبة *</label><textarea name="description" required minlength="3" maxlength="4000" placeholder="اشرح المناسبة: الهدف، من يحضر، وماذا يحتاج الحضور…"></textarea>
+ <label class="fl">صورة المناسبة (اختيارية)</label><input type="file" name="image" accept="image/*">
+ <div id="formErr"></div><button class="btn block gold" style="margin-top:14px">إرسال المناسبة للاعتماد</button></form>`;
+ renderNav(true)};
 VIEWS.suggestions=async()=>{renderNav(true);loading("جارٍ جلب الاقتراحات…");
  let list=[],err=null;try{list=await rpc("basma_suggestions_board",{})}catch(e){err=e}
  const approved=list.filter(g=>g.moderation==="approved"),mine=list.filter(g=>S.user&&g.author_id===S.user.id&&g.moderation!=="approved");
@@ -632,7 +829,7 @@ VIEWS.post=async p=>{renderNav(true);loading();await loadAreas().catch(()=>{});l
  $("#app").innerHTML=topbar(KIND[post.kind]||"منشور",PILLARS[post.pillar]?PILLARS[post.pillar].n:"")+
  `<div class="card"><div class="row"><span class="chip">${PILLARS[post.pillar]?PILLARS[post.pillar].ic+" "+PILLARS[post.pillar].n:""}</span>${stChip(post.status)}<span class="mut small">${fmtD(post.created_at)}</span></div>
  <h2 style="margin-top:8px">${esc(post.title)}</h2>
- ${author?`<div class="row">${avatarHTML(author,"sm")}<div><b>${esc(author.display_name)}</b> <span class="mut small">${esc(ACCT[author.account_type]||"")}${author.is_specialist_verified?" • ✔️ مختص موثّق":""}</span></div></div>`:""}
+ ${author?`<div class="row">${avatarHTML(author,"sm")}<div><b>${esc(author.display_name)}</b> <span class="mut small">${esc(ACCT[author.account_type]||"")}${author.is_specialist_verified?" • ✔️ مختص موثّق":""}</span> ${vipBadge(author.vip_number)}</div></div>`:""}
  <p style="white-space:pre-wrap">${esc(post.body)}</p>${img?`<img class="photo" src="${esc(img)}" alt="صورة المنشور">`:""}
  ${post.area_id&&areaName(post.area_id)?`<div><span class="chip gray">📍 ${esc(areaPath(post.area_id))}</span></div>`:""}
  <button class="btn sm ghost" style="margin-top:12px" data-act="reportContent" data-type="post" data-id="${post.id}">🚩 إبلاغ عن إساءة</button></div>
@@ -995,7 +1192,7 @@ VIEWS.unitStats=async p=>{renderNav(true);loading();let part=null,act=null,quals
 /* ===== الحساب والبروفايل ===== */
 function levelProgress(points){let cur=LEVELS[0],next=null;for(let i=0;i<LEVELS.length;i++){if(points>=LEVELS[i][2]){cur=LEVELS[i];next=LEVELS[i+1]||null}}
  const pct=next?Math.min(100,Math.round((points-cur[2])*100/(next[2]-cur[2]))):100;return{cur,next,pct}}
-VIEWS.account=async()=>{renderNav(true);if(!S.user){$("#app").innerHTML=topbar("حسابي")+empty("👤","أنت تتصفح كزائر","أنشئ حساباً لتظهر نقاطك ومهامك وبروفايلك هنا.")+`<button class="btn block" data-act="go" data-v="welcome">إنشاء حساب / تسجيل الدخول</button>`;renderNav(true);return}
+VIEWS.account=async()=>{renderNav(true);if(!S.user){$("#app").innerHTML=topbar("حسابي")+empty("👤","أنت تتصفح كزائر","أنشئ حساباً لتظهر نقاطك ومهامك وبروفايلك هنا.")+`<button class="btn block" data-act="go" data-v="welcome">إنشاء حساب / تسجيل الدخول</button><button class="btn block gold" style="margin-top:10px" data-act="go" data-v="donations">🤲 قسم التبرعات عبر بنكك</button><button class="btn block gold" style="margin-top:10px" data-act="go" data-v="founders">🎖️ أعضاء VIP المؤسسون — أول 1000</button><button class="btn block soft" style="margin-top:10px" data-act="go" data-v="occasions">📅 المناسبات</button>`+updatesCardHTML();renderNav(true);return}
  loading();await loadAreas().catch(()=>{});if(!S.profile)await loadProfile().catch(()=>{});
  const pr=S.profile;if(!pr){$("#app").innerHTML=topbar("حسابي")+errBox("لم يُعثر على بروفايلك بعد — حدّث الصفحة أو سجّل الدخول من جديد.")+`<button class="btn block" data-act="retry">إعادة المحاولة</button>`;return}
  let pillarPts=null,ledger=[],myTasks=[],myShops=[];const errs=[];
@@ -1011,6 +1208,7 @@ VIEWS.account=async()=>{renderNav(true);if(!S.user){$("#app").innerHTML=topbar("
  $("#app").innerHTML=topbar("حسابي 👤")+(errs.length?errBox(errs[0]):"")+
  `<div class="card"><div class="row">${avatarHTML(pr)}<div class="grow"><b style="font-size:21px">${esc(pr.display_name)}</b>
  <div class="mut small">${esc(ACCT[pr.account_type]||pr.account_type)}${pr.is_specialist_verified?" • ✔️ مختص موثّق":""}${isAdmin()?" • 🛡️ مسؤول المنصة":""}${pr.is_basma_supporter?" • 🤲 داعم بصمة":""} • ${esc(ST[pr.status]||pr.status)}</div>
+ ${pr.vip_status==="active"?`<div style="margin-top:6px">${vipBadge(pr.vip_number)}</div>`:""}
  ${areaTxt?`<div class="mut small">📍 ${esc(areaTxt)}${pr.manual_area_text?" (مكتوب يدوياً — بانتظار اعتماد المسؤول إن لم يُعتمد بعد)":""}</div>`:""}
  ${pr.degree||pr.specialization||pr.profession?`<div class="mut small">🎓 ${esc([pr.degree,pr.specialization,pr.profession].filter(Boolean).join(" — "))}</div>`:""}</div></div>
  ${pr.bio?`<p style="white-space:pre-wrap">${esc(pr.bio)}</p>`:""}
@@ -1027,14 +1225,20 @@ VIEWS.account=async()=>{renderNav(true);if(!S.user){$("#app").innerHTML=topbar("
  ${myDonations.length||pr.is_basma_supporter?`<div class="card"><h3>🤲 تبرعاتي ${pr.is_basma_supporter?'<span class="chip gold">داعم بصمة — تزكية معتمدة</span>':""}</h3>
  <p class="mut">معتمدة: <b>${myDonations.filter(d=>d.status==="approved").length}</b> • بانتظار الاعتماد: <b>${myDonations.filter(d=>d.status==="pending").length}</b> • إجمالي المعتمد: <b>${myDonations.filter(d=>d.status==="approved").reduce((t,d)=>t+Number(d.amount||0),0).toLocaleString("ar-EG")} جنيه</b></p>
  <button class="btn sm gold" data-act="go" data-v="donations">قسم التبرعات وسجلي</button></div>`:""}
+ ${pr.vip_status==="active"?`<div class="card" style="border:2px solid #d9a441"><h3>🎖️ عضويتك التأسيسية</h3><p>${vipBadge(pr.vip_number)} <span class="mut small">من أوائل 1000 مشترك — 100 نقطة تأسيسية أُضيفت مرة واحدة، وأولوية توثيق وورش، بلا سلطة ولا صوت إضافي.</span></p>
+ <label class="check"><input type="checkbox" data-vip-founders ${pr.vip_show_on_founders!==false?"checked":""}><span>إظهار اسمي ورقمي في لوحة المؤسسين</span></label>
+ <button class="btn sm gold" data-act="go" data-v="founders">🎖️ لوحة المؤسسين</button></div>`
+ :pr.vip_number?`<div class="card"><h3>🎖️ عضوية VIP #${Number(pr.vip_number).toLocaleString("ar-EG")}</h3><p class="mut">عضويتك مسحوبة حالياً من مسؤول المنصة — راجع إشعاراتك لسبب السحب.</p></div>`
+ :`<div class="card"><h3>🎖️ أعضاء VIP المؤسسون</h3><p class="mut">أول 1000 حساب مقيم/مختص بملف مكتمل يأخذون شارة VIP و100 نقطة تأسيسية. أكمل ملفك (الاسم والمنطقة وقبول الميثاق) ليصلك مقعدك إن تبقّى.</p><button class="btn sm gold" data-act="go" data-v="founders">🎖️ العدّاد ولوحة المؤسسين</button></div>`}
  <div class="grid2"><button class="btn soft" data-act="go" data-v="editProfile">✏️ تعديل البروفايل</button><button class="btn soft" data-act="go" data-v="myPosts">✍️ منشوراتي</button>
  <button class="btn soft" data-act="go" data-v="myServices">📣 بلاغاتي</button><button class="btn soft" data-act="tab" data-v="tasks">🤝 مهامي (${myTasks.length})</button>
- <button class="btn soft" data-act="go" data-v="workshops">🎓 ورشي (${myShops.length})</button><button class="btn soft" data-act="go" data-v="map">🗺️ الخريطة والإحصاءات</button><button class="btn gold" data-act="go" data-v="donations">🤲 قسم التبرعات</button><button class="btn soft" data-act="go" data-v="suggestions">💡 اقتراحاتي وقسم الاقتراحات</button><button class="btn soft" data-act="go" data-v="mosques">🕌 لجان المساجد</button><button class="btn soft" data-act="go" data-v="neighborhoods">🏘️ لجان الأحياء</button></div>
+ <button class="btn soft" data-act="go" data-v="workshops">🎓 ورشي (${myShops.length})</button><button class="btn soft" data-act="go" data-v="map">🗺️ الخريطة والإحصاءات</button><button class="btn gold" data-act="go" data-v="donations">🤲 قسم التبرعات</button><button class="btn soft" data-act="go" data-v="suggestions">💡 اقتراحاتي وقسم الاقتراحات</button><button class="btn soft" data-act="go" data-v="mosques">🕌 لجان المساجد</button><button class="btn soft" data-act="go" data-v="neighborhoods">🏘️ لجان الأحياء</button><button class="btn gold" data-act="go" data-v="occasions">📅 المناسبات</button></div>
  ${isAdmin()?`<button class="btn block gold" style="margin-top:12px" data-act="go" data-v="command">🎛️ غرفة القيادة — المشرف</button>
  <button class="btn block soft" style="margin-top:10px" data-act="go" data-v="admin">🛡️ لوحة مسؤول المنصة (كل الاعتمادات)</button>`:""}
  <h2 class="sec">🧾 سجل النقاط</h2>
  ${ledger.length?ledger.map(l=>`<div class="card row"><span class="chip ${l.points>0?"":"red"}">${l.points>0?"+":""}${l.points} نقطة</span><div class="grow"><b>${esc(l.reason)}</b><div class="mut small">${l.pillar&&PILLARS[l.pillar]?PILLARS[l.pillar].n+" • ":""}${fmtD(l.created_at)}</div></div></div>`).join("")
  :empty("⭐","لا نقاط بعد","أنجز مهمة أو احضر ورشة وستُحتسب نقاطك بعد التأكيد.")}
+ ${updatesCardHTML()}
  <button class="btn danger block" style="margin-top:16px" data-act="logout">تسجيل الخروج</button>`;renderNav(true)};
 VIEWS.editProfile=async()=>{renderNav(true);if(needLogin())return;loading();await loadAreas().catch(()=>{});if(!S.profile)await loadProfile();
  const pr=S.profile||{};let priv=null;try{priv=(await rest("profile_private","select=*&user_id=eq."+S.user.id))[0]}catch(e){}
@@ -1067,7 +1271,7 @@ VIEWS.command=async()=>{renderNav(true);if(needLogin())return;
  if(!isAdmin()){$("#app").innerHTML=topbar("غرفة القيادة 🎛️")+empty("🎛️","غرفة القيادة خاصة بمشرف المنصة فقط");renderNav(true);return}
  loading("جارٍ تجهيز غرفة القيادة…");
  const grab=async pr=>{try{return{data:await pr,err:null}}catch(e){return{data:[],err:e}}};
- const [stats,posts,comments,donations,suggestions,mosqC,mosqA,mosqJ,hoodC,hoodA,hoodJ,areasPend,reports,services,confirmQ,tasks,shops,teams,plans,cands,notifs,logs]=await Promise.all([
+ const [stats,posts,comments,donations,suggestions,mosqC,mosqA,mosqJ,hoodC,hoodA,hoodJ,areasPend,reports,services,confirmQ,tasks,shops,teams,plans,cands,notifs,logs,vipStatsR,vipListR,occasionsR]=await Promise.all([
   grab(rest("platform_stats","select=*")),
   grab(rest("posts","select=id,status&status=eq.pending&limit=500")),
   grab(rest("post_comments","select=id,status&status=eq.pending&limit=500")),
@@ -1089,7 +1293,10 @@ VIEWS.command=async()=>{renderNav(true);if(needLogin())return;
   grab(rest("plans","select=id,status&status=eq.pending&limit=500")),
   grab(rest("delegate_candidates","select=id,status,documents_verified&limit=500")),
   grab(rest("notifications","select=id,title,body,created_at,read_at&user_id=eq."+S.user.id+"&order=created_at.desc&limit=8")),
-  grab(rest("admin_action_log","select=id,action,target_type,created_at&order=created_at.desc&limit=8"))]);
+  grab(rest("admin_action_log","select=id,action,target_type,created_at&order=created_at.desc&limit=8")),
+  grab(rpc("basma_vip_stats",{})),
+  grab(rpc("basma_vip_admin_list",{})),
+  grab(rpc("basma_occasions_board",{}))]);
  const st=Array.isArray(stats.data)?stats.data[0]:stats.data;
  const cnt=(r,f)=>r.err?null:(f?r.data.filter(f).length:r.data.length);
  const pendingDon=cnt(donations,d=>d.status==="pending");
@@ -1113,9 +1320,11 @@ VIEWS.command=async()=>{renderNav(true);if(needLogin())return;
   ["🎓","ورش",cnt(shops),"workshops"],
   ["👥","فرق",cnt(teams),"teams"],
   ["🗂️","خطط مدروسة",cnt(plans),"plans"],
-  ["🏆","مرشحو منتدب",cnt(cands,c=>c.status==="pending"),"candidates"]];
+  ["🏆","مرشحو منتدب",cnt(cands,c=>c.status==="pending"),"candidates"],
+  ["📅","مناسبات",cnt(occasionsR,o=>o.moderation==="pending"),"occasions"]];
  const totalPending=queues.reduce((s,q)=>s+(q[2]||0),0);
  const notActivated=[mosqC,hoodC].some(r=>r.err);
+ const occNotActivated=!!occasionsR.err;
  const qcard=q=>`<button class="card" style="text-align:center;margin:0;cursor:pointer;font:inherit;color:inherit;width:100%" data-act="goAdminSec" data-v="${q[3]}">
    <div style="font-size:24px">${q[0]}</div>
    <div class="statnum" style="${q[2]?"color:#c47b12":""}">${q[2]==null?"—":q[2]}</div>
@@ -1123,12 +1332,23 @@ VIEWS.command=async()=>{renderNav(true);if(needLogin())return;
  $("#app").innerHTML=topbar("غرفة القيادة 🎛️","خاصة بالمشرف — "+esc(S.user.email||""))+
  `<div class="notice">🎛️ <b>أهلاً أحمد.</b> ${totalPending?`عندك <b>${totalPending}</b> عنصر بانتظار قرارك — اضغط أي بطاقة تفتح لك قسمها في لوحة الإدارة مباشرة.`:"لا شيء بانتظار الاعتماد الآن — المنصة نظيفة ✓"}
  <div class="small" style="margin-top:4px">🔒 دخولك محفوظ في هذا الجهاز ويُجدَّد تلقائياً؛ لن تخرج إلا بزر «تسجيل الخروج» في «حسابي».</div></div>
+ ${occNotActivated?`<div class="err">⚠️ قسم المناسبات لم يُفعَّل في الخادم بعد — عدّاده يظهر «—» حتى تشغيل occasions_update.sql.</div>`:""}
  ${notActivated?`<div class="err">⚠️ أقسام اللجان (مساجد/أحياء) لم تُفعَّل في الخادم بعد — عدّاداتها تظهر «—» حتى يكتمل التفعيل، وباقي الغرفة يعمل بالبيانات الموجودة.</div>`:""}
  <h2 class="sec">📊 نظرة شاملة</h2>
  ${st?`<div class="grid2">${[["إجمالي الأعضاء",st.total_members],["مقيمون",st.residents],["مختصون",st.specialists],["زوار",st.visitors],["منشورات معتمدة",st.approved_posts],["مهام منجزة",st.completed_tasks],["ورش",st.workshops],["بلاغات خدمات مفتوحة",st.open_service_reports],["تبرعات معتمدة (جنيه)",approvedDonSum==null?"—":approvedDonSum.toLocaleString("ar-EG")],["بانتظار قرارك الآن",totalPending]].map(x=>`<div class="card" style="text-align:center;margin:0"><div class="statnum">${x[1]??0}</div><div class="mut small">${x[0]}</div></div>`).join("")}</div>`
  :empty("📊","تعذّر جلب الإحصاءات الآن")}
  <h2 class="sec">⏳ بانتظار اعتمادك — اضغط للفتح مباشرة</h2>
  <div class="grid2">${queues.map(qcard).join("")}</div>
+ <h2 class="sec">🎖️ أعضاء VIP المؤسسون — أول 1000</h2>
+ ${vipStatsR.err?errBox("قسم VIP لم يُفعَّل في الخادم بعد — شغّل vip_update.sql لتظهر القائمة والعدّاد هنا.")
+ :`<div class="card"><div class="row"><b class="grow">تبقّى ${(vipStatsR.data[0]?vipStatsR.data[0].remaining:0).toLocaleString("ar-EG")} مقعد VIP من 1000</b><span class="chip gold">نشطون: ${(vipStatsR.data[0]?vipStatsR.data[0].active_members:0).toLocaleString("ar-EG")}</span></div>
+ <div class="progress" style="margin-top:8px"><i style="width:${Math.min(100,(vipStatsR.data[0]?vipStatsR.data[0].assigned:0)/10)}%"></i></div>
+ <p class="mut small">المنح التلقائي لأول 1000 مقيم/مختص بملف مكتمل. المنح والسحب اليدوي هنا بسبب مسجل، والسحب يخفي الشارة ولا يحذف الرقم.</p>
+ ${vipListR.data.length?vipListR.data.slice(0,60).map(m=>`<div class="kv"><span>${m.vip_number?vipBadge(m.vip_number):'<span class="chip gray">مؤهل بلا مقعد</span>'} <b>${esc(m.display_name)}</b> <span class="mut small">${esc(ACCT[m.account_type]||"")} • ${fmtDay(m.created_at)}${m.vip_status==="revoked"?" • مسحوبة":""}</span></span>
+ <span>${m.vip_status==="active"?`<button class="btn sm danger" data-act="vipSet" data-id="${m.id}" data-v="revoke">سحب VIP</button>`:`<button class="btn sm gold" data-act="vipSet" data-id="${m.id}" data-v="grant">${m.vip_number?"إعادة تفعيل":"منح VIP"}</button>`}</span></div>`).join("")
+ :empty("🎖️","لا أعضاء VIP بعد")}
+ ${vipListR.data.length>60?`<p class="mut small">يُعرض أول 60 — القائمة الكاملة في لوحة الإدارة.</p>`:""}
+ <button class="btn soft block" style="margin-top:10px" data-act="go" data-v="founders">🎖️ لوحة المؤسسين العامة</button></div>`}
  <h2 class="sec">🔔 آخر تنبيهاتك</h2>
  <div class="card">${notifs.err?empty("🔔","تعذّر جلب التنبيهات"):(notifs.data.length?notifs.data.map(n=>`<div class="kv"><span>${n.read_at?"":"🆕 "}<b>${esc(n.title||"تنبيه")}</b>${n.body?`<div class="mut small">${esc(n.body)}</div>`:""}</span><span class="mut small">${fmtDay(n.created_at)}</span></div>`).join(""):empty("🔔","لا تنبيهات بعد"))}
  <button class="btn soft block" style="margin-top:10px" data-act="go" data-v="notifications">كل الإشعارات</button></div>
@@ -1139,6 +1359,7 @@ VIEWS.command=async()=>{renderNav(true);if(needLogin())return;
   <button class="btn block gold" data-act="go" data-v="admin">🛡️ لوحة الإدارة كاملة</button>
   <button class="btn block soft" data-act="go" data-v="map">🗺️ خريطة المشاركين والإحصاءات</button>
   <button class="btn block soft" data-act="go" data-v="donations">🤲 قسم التبرعات</button>
+  <button class="btn block soft" data-act="go" data-v="occasions">📅 المناسبات</button>
   <button class="btn block soft" data-act="go" data-v="suggestions">💡 الاقتراحات</button>
   <button class="btn block soft" data-act="go" data-v="mosques">🕌 لجان المساجد</button>
   <button class="btn block soft" data-act="go" data-v="neighborhoods">🏘️ لجان الأحياء</button>
@@ -1148,7 +1369,7 @@ VIEWS.command=async()=>{renderNav(true);if(needLogin())return;
 VIEWS.admin=async p=>{renderNav(true);if(needLogin())return;if(!isAdmin()){$("#app").innerHTML=topbar("لوحة المسؤول")+empty("🛡️","هذه اللوحة لمسؤول المنصة فقط");renderNav(true);return}
  loading();await loadAreas(true).catch(()=>{});
  const grab=async(pr,fb)=>{try{return await pr}catch(e){return fb}};
- const [posts,comments,services,teams,plans,tasks,shops,areasPend,profiles,cands,polls,elections,reports,emg,stats,logs,confirmQ,donations,suggestions,mosqueCommittees,mosqueAnns,mosqueJoins,hoodCommittees,hoodAnns,hoodJoins]=await Promise.all([
+ const [posts,comments,services,teams,plans,tasks,shops,areasPend,profiles,cands,polls,elections,reports,emg,stats,logs,confirmQ,donations,suggestions,mosqueCommittees,mosqueAnns,mosqueJoins,hoodCommittees,hoodAnns,hoodJoins,occasionsAdmin]=await Promise.all([
   grab(rest("posts","select=*&order=created_at.desc&limit=60"),[]),
   grab(rest("post_comments","select=*&order=created_at.desc&limit=60"),[]),
   grab(rest("service_reports","select=*&order=created_at.desc&limit=60"),[]),
@@ -1173,14 +1394,26 @@ VIEWS.admin=async p=>{renderNav(true);if(needLogin())return;if(!isAdmin()){$("#a
   grab(rest("mosque_committee_members","select=*&order=created_at.desc&limit=80"),[]),
   grab(rpc("basma_neighborhood_committees_board",{p_unit_id:null,p_query:null}),[]),
   grab(rpc("basma_neighborhood_announcements_board",{p_committee_id:null}),[]),
-  grab(rest("neighborhood_committee_members","select=*&order=created_at.desc&limit=80"),[])]);
+  grab(rest("neighborhood_committee_members","select=*&order=created_at.desc&limit=80"),[]),
+  grab(rpc("basma_occasions_board",{}),[])]);
  const st=Array.isArray(stats)?stats[0]:stats;
  const approvedAreas=(S.areas||[]).filter(a=>a.status==="approved");
- const SECKEYS=[["التبرعات","donations"],["الاقتراحات","suggestions"],["لجان المساجد","mosques"],["لجان الأحياء","neighborhoods"],["المنشورات","posts"],["التعليقات","comments"],["بلاغات الخدمات","services"],["الفرق","teams"],["الخطط","plans"],["تأكيد إنجاز","confirm"],["المهام","tasks"],["الورش","workshops"],["المناطق اليدوية","areas"],["المختصون","profiles"],["مرشحو المنتدب","candidates"],["التصويتات","polls"],["انتخابات","elections"],["بلاغات الإساءة","reports"],["أرقام الطوارئ","emergency"],["سجل قرارات","logs"]];
+ const SECKEYS=[["المناسبات","occasions"],["VIP","vip"],["التبرعات","donations"],["الاقتراحات","suggestions"],["لجان المساجد","mosques"],["لجان الأحياء","neighborhoods"],["المنشورات","posts"],["التعليقات","comments"],["بلاغات الخدمات","services"],["الفرق","teams"],["الخطط","plans"],["تأكيد إنجاز","confirm"],["المهام","tasks"],["الورش","workshops"],["المناطق اليدوية","areas"],["المختصون","profiles"],["مرشحو المنتدب","candidates"],["التصويتات","polls"],["انتخابات","elections"],["بلاغات الإساءة","reports"],["أرقام الطوارئ","emergency"],["سجل قرارات","logs"]];
  const secKey=title=>{const hit=SECKEYS.find(k=>title.includes(k[0]));return hit?hit[1]:""};
  const sec=(title,count,body,open)=>`<details class="card" data-sec="${secKey(title)}" ${open?"open":""}><summary>${title} (${count})</summary><div style="margin-top:12px">${body||empty("📭","لا عناصر هنا")}</div></details>`;
  $("#app").innerHTML=topbar("لوحة مسؤول المنصة 🛡️","اعتماد • إدارة • إحصاءات")+
  (st?`<div class="grid2">${[["أعضاء",st.total_members],["منشورات بانتظار الاعتماد",st.pending_posts],["مناطق يدوية للمراجعة",st.manual_areas_pending_review],["بلاغات مفتوحة",st.open_service_reports],["مهام منجزة",st.completed_tasks],["ورش",st.workshops]].map(x=>`<div class="card" style="text-align:center;margin:0"><div class="statnum">${x[1]??0}</div><div class="mut small">${x[0]}</div></div>`).join("")}</div>`:"")+
+ sec("📅 المناسبات بانتظار الاعتماد",occasionsAdmin.filter(o=>o.moderation==="pending").length+" بانتظار الاعتماد",
+  occasionsAdmin.length?occasionsAdmin.map(o=>`<div class="card"><div class="row"><span class="chip">${OCC_KIND[o.kind]||esc(o.kind)}</span>${o.moderation==="approved"?`<span class="chip gold">✔️ معتمدة</span>`:o.moderation==="pending"?`<span class="chip gold">⏳ بانتظار اعتمادك</span>`:`<span class="chip red">مرفوضة</span>`}<span class="mut small">🗓️ ${fmtD(o.starts_at)}</span></div>
+  <h3 style="margin-top:7px">${esc(o.title)}</h3>
+  <div class="mut small">أضافها: <b>${esc(o.author_name||"عضو")}</b> ${vipBadge(o.author_vip_number)}${o.location_text?" • 📍 "+esc(o.location_text):""}${o.manual_area_text||areaPath(o.area_id)?" • "+esc(o.manual_area_text||areaPath(o.area_id)):""} • ✔️ حضور: ${Number(o.attending_count||0)} • ⭐ مهتمون: ${Number(o.interested_count||0)}</div>
+  <p style="white-space:pre-wrap;margin:6px 0">${esc(o.description)}</p>
+  ${o.moderation==="pending"?`<div class="row"><button class="btn sm" data-act="reviewOccasion" data-id="${o.id}" data-v="1">✔️ اعتماد ونشر</button><button class="btn sm danger" data-act="reviewOccasion" data-id="${o.id}" data-v="0">رفض</button></div>`:""}</div>`).join("")
+  :empty("📅","لا مناسبات بعد — أو قسم المناسبات لم يُفعَّل في الخادم","بعد تشغيل occasions_update.sql ستظهر هنا المناسبات بانتظار اعتمادك."),true)+
+ sec("🎖️ أعضاء VIP المؤسسون",profiles.filter(x=>x.vip_status==="active").length+" نشطاً",
+  profiles.filter(x=>x.vip_number).length?profiles.filter(x=>x.vip_number).sort((a,b)=>a.vip_number-b.vip_number).map(m=>`<div class="card row"><div class="grow">${vipBadge(m.vip_number)} <b>${esc(m.display_name)}</b> <span class="mut small">${esc(ACCT[m.account_type]||"")} • ${fmtDay(m.created_at)}${m.vip_status==="revoked"?" • مسحوبة":""}</span></div>
+  ${m.vip_status==="active"?`<button class="btn sm danger" data-act="vipSet" data-id="${m.id}" data-v="revoke">سحب VIP</button>`:`<button class="btn sm gold" data-act="vipSet" data-id="${m.id}" data-v="grant">إعادة تفعيل</button>`}</div>`).join("")
+  :empty("🎖️","لا أعضاء VIP في أحدث 100 حساب","القائمة الكاملة والمنح اليدوي من غرفة القيادة."),true)+
  sec("🤲 التبرعات بانتظار الاعتماد",donations.filter(d=>d.status==="pending").length+" بانتظار الاعتماد",
   donations.length?donations.map(d=>{const donor=profiles.find(x=>x.id===d.donor_id);return `<div class="card"><div class="row"><b>${esc(donor?donor.display_name:"متبرع")}</b> <b>${Number(d.amount).toLocaleString("ar-EG")} جنيه</b>${stChip(d.status)}<span class="mut small">${fmtDay(d.donated_at)}</span></div>
   ${d.receipt_reference?`<div class="mut small">رقم الإيصال: <span dir="ltr">${esc(d.receipt_reference)}</span></div>`:""}
@@ -1334,7 +1567,10 @@ VIEWS.admin=async p=>{renderNav(true);if(needLogin())return;if(!isAdmin()){$("#a
 document.addEventListener("click",async ev=>{const el=ev.target.closest("[data-act]");if(!el)return;const act=el.dataset.act;
  if(el.tagName==="A")ev.preventDefault();
  try{
-  if(act==="tab"){S.tab=el.dataset.v;historyStack=[];show(el.dataset.v,{},el.dataset.v)}
+  if(act==="checkUpdate")await checkForUpdate(true,el);
+  else if(act==="applyUpdate")await applyUpdate(el);
+  else if(act==="dismissUpdate")dismissUpdate();
+  else if(act==="tab"){S.tab=el.dataset.v;historyStack=[];show(el.dataset.v,{},el.dataset.v)}
   else if(act==="go")go(el.dataset.v);
   else if(act==="back"){const h=historyStack.pop();if(h)show(h.view,h.params,h.tab);else show(S.user||S.guest?"home":"welcome",{},"home")}
   else if(act==="retry")show(S.view,S.params,S.tab);
@@ -1342,6 +1578,17 @@ document.addEventListener("click",async ev=>{const el=ev.target.closest("[data-a
   else if(act==="toggleAvatarPick"){const w=document.getElementById("avatarPickWrap");if(w){w.style.display=w.style.display==="none"?"block":"none";if(w.style.display==="block")w.scrollIntoView({behavior:"smooth",block:"center"})}}
   else if(act==="pickSystemAvatar"){if(needLogin())return;busy(el,true,"جارٍ الحفظ…");
    try{await setAvatarPath("system:"+el.dataset.v,"حُفظت صورة النظام ✔️")}catch(e){busy(el,false);const m=document.getElementById("avatarMsg");if(m)m.innerHTML=errBox("تعذّر حفظ صورة النظام: "+e.message);else toast("⚠️ "+e.message)}}
+  else if(act==="occasionRsvp"){if(needLogin("سجّل الدخول لتأكيد الحضور"))return;busy(el,true);
+   await rpc("basma_set_occasion_rsvp",{p_occasion_id:el.dataset.id,p_status:el.dataset.v||null});
+   try{await rpc("basma_occasion_reminders_due",{})}catch(e){}
+   toast(el.dataset.v==="attending"?"✔️ أكّدت حضورك — سيصلك تذكير قبلها بيوم":el.dataset.v==="interested"?"⭐ سُجّل اهتمامك — سيصلك تذكير قبلها بيوم":"أُلغي تأكيدك");
+   show("occasions")}
+  else if(act==="reviewOccasion"){const approve=el.dataset.v==="1";
+   const note=approve?null:prompt("سبب الرفض (يصل صاحب المناسبة في إشعار):");
+   if(!approve&&note===null)return;busy(el,true);
+   await rpc("basma_review_occasion",{p_occasion_id:el.dataset.id,p_approve:approve,p_note:note||null});
+   toast(approve?"اعتُمدت المناسبة وتظهر للناس 📅":"رُفضت المناسبة ووصل صاحبها إشعار");
+   if(S.view==="command")show("command");else show("admin",{sec:"occasions"})}
   else if(act==="supportSuggestion"){if(needLogin("سجّل الدخول لتأييد الاقتراح"))return;busy(el,true);
    if(el.dataset.v==="1"){try{await insert("suggestion_supports",{suggestion_id:el.dataset.id,user_id:S.user.id});toast("شكراً لتأييدك 👍")}catch(e){if(/duplicate|unique/i.test(e.message))toast("أيّدت هذا الاقتراح من قبل — التأييد مرة واحدة لكل حساب");else throw e}}
    else{await api("/rest/v1/suggestion_supports?suggestion_id=eq."+el.dataset.id+"&user_id=eq."+S.user.id,{method:"DELETE"});toast("سُحب تأييدك")}
@@ -1411,6 +1658,13 @@ document.addEventListener("click",async ev=>{const el=ev.target.closest("[data-a
      {verification_status:el.dataset.v,review_reason:el.dataset.v==="rejected"?reason:null});
    await adminLog("neighborhood_committee_"+el.dataset.v,"neighborhood_committee",el.dataset.id,{});
    toast(el.dataset.v==="verified"?"وُثّقت اللجنة ✓ وتظهر للناس بشارة لجنة حي موثقة":"رُفض التوثيق ووصل السبب صاحب اللجنة");show("admin")}
+  else if(act==="vipSet"){const grant=el.dataset.v==="grant";
+   const reason=prompt(grant?"سبب منح/إعادة تفعيل VIP (يُسجَّل ويصل العضو):":"سبب سحب VIP (يُسجَّل ويصل العضو):");
+   if(!reason||reason.trim().length<3){if(reason!==null)toast("اكتب سبباً واضحاً (٣ أحرف على الأقل)");return}
+   if(!confirm(grant?"منح عضوية VIP لهذا الحساب؟":"سحب عضوية VIP؟ الشارة والامتيازات تختفي والرقم يبقى محفوظاً."))return;
+   busy(el,true,"جارٍ التنفيذ…");const num=await rpc("basma_vip_set",{p_user:el.dataset.id,p_action:el.dataset.v,p_reason:reason.trim()});
+   await adminLog("vip_"+el.dataset.v,"profile",el.dataset.id,{vip_number:num,reason:reason.trim()});
+   toast(grant?"مُنحت عضوية VIP #"+num+" 🎖️":"سُحبت عضوية VIP #"+num);show(S.view,S.params,S.tab)}
   else if(act==="copyDonation"){const ok=await copyText(DONATION.account);toast(ok?"تم نسخ رقم الحساب "+DONATION.account+" 📋 تأكد من الاسم قبل التحويل":"تعذّر النسخ التلقائي — الرقم هو "+DONATION.account)}
   else if(act==="donationReceipt"){busy(el,true,"جارٍ جلب الإيصال…");const u=await signedUrl("donation-receipts",el.dataset.id);window.open(u,"_blank","noopener");busy(el,false)}
   else if(act==="reviewDonation"){const approve=el.dataset.v==="1";
@@ -1469,7 +1723,10 @@ document.addEventListener("click",async ev=>{const el=ev.target.closest("[data-a
 /* ===== معالجة النماذج ===== */
 const splitList=s=>String(s||"").split(/[،,]/).map(x=>x.trim()).filter(Boolean);
 const isoLocal=v=>v?new Date(v).toISOString():null;
-document.addEventListener("change",async ev=>{const inp=ev.target.closest("[data-avatar-file]");if(!inp||!inp.files||!inp.files[0])return;
+document.addEventListener("change",async ev=>{
+ const vipTog=ev.target.closest("[data-vip-founders]");
+ if(vipTog){try{await patch("profiles",S.user.id,{vip_show_on_founders:vipTog.checked});if(S.profile)S.profile.vip_show_on_founders=vipTog.checked;toast(vipTog.checked?"اسمك ظاهر في لوحة المؤسسين 🎖️":"أُخفي اسمك من لوحة المؤسسين")}catch(e){vipTog.checked=!vipTog.checked;toast("⚠️ "+e.message)}return}
+ const inp=ev.target.closest("[data-avatar-file]");if(!inp||!inp.files||!inp.files[0])return;
  const msg=document.getElementById("avatarMsg");inp.disabled=true;
  if(msg)msg.innerHTML=`<div class="notice">⏳ جارٍ ضغط الصورة ورفعها…</div>`;
  try{if(needLogin())throw new Error("سجّل الدخول أولاً لتغيير صورتك");
@@ -1596,6 +1853,15 @@ document.addEventListener("submit",async ev=>{const f=ev.target.closest("form[da
     kind:d.kind,category:d.category,title:d.title.trim(),body:d.body.trim(),
     event_at:isoLocal(d.event_at)});
    toast("وصل إعلانك 📣 بانتظار اعتماد مسؤول المنصة قبل النشر");show("neighborhoods")}
+  else if(kind==="newOccasion"){const starts=isoLocal(d.starts_at),ends=isoLocal(d.ends_at);
+   if(!starts||new Date(starts)<=new Date())throw new Error("اختر تاريخاً ووقتاً قادماً للمناسبة");
+   if(ends&&new Date(ends)<=new Date(starts))throw new Error("وقت الانتهاء يجب أن يكون بعد وقت البداية");
+   let image_path=null;const file=f.querySelector("[name=image]").files[0];
+   if(file&&file.size){if(!file.type.startsWith("image/"))throw new Error("اختر ملف صورة فقط");image_path=await upload("media",file)}
+   await insert("occasions",{author_id:S.user.id,title:d.title.trim(),kind:d.kind,starts_at:starts,ends_at:ends,
+    location_text:(d.location_text||"").trim()||null,area_id:d.area_id||null,
+    manual_area_text:(d.manual_area_text||"").trim()||null,description:d.description.trim(),image_path:image_path});
+   toast("وصلت مناسبتك 📅 بانتظار اعتماد مسؤول المنصة، وسيصلك إشعار بالنتيجة");show("occasions")}
   else if(kind==="newSuggestion"){await insert("suggestions",{author_id:S.user.id,title:d.title.trim(),body:d.body.trim(),category:d.category});
    toast("وصل اقتراحك 💡 بانتظار اعتماد مسؤول المنصة، وسيظهر للناس بعد اعتماده");show("suggestions")}
   else if(kind==="newTask"){await insert("tasks",{created_by:S.user.id,coordinator_id:S.user.id,pillar:d.pillar,title:d.title.trim(),description:(d.description||"").trim()||null,area_id:d.area_id||null,required_qualification:d.required_qualification,required_skill:(d.required_skill||"").trim()||null,volunteers_needed:parseInt(d.volunteers_needed)||1,starts_at:isoLocal(d.starts_at),due_at:isoLocal(d.due_at),evidence_required:(d.evidence_required||"").trim()||null,points_value:parseInt(d.points_value)||0});
