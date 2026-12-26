@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ahmeed6991-hash.github.io/basmat-altanmia-web/sitemap.xml
